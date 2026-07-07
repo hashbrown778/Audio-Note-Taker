@@ -9,8 +9,7 @@ ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
 
 MIC_SAMPLERATE = 16000       # whisper-native; small files
-LOOPBACK_SAMPLERATE = 48000  # WASAPI native; faster-whisper resamples internally
-BLOCK_SECONDS = 0.2
+BLOCK_SECONDS = 0.2          # loopback capture block size; native rate/channels read from the device
 
 
 class Recorder:
@@ -78,18 +77,46 @@ class Recorder:
                 self._stop_event.wait()
 
     def _record_system(self, started: threading.Event) -> None:
-        import soundcard as sc
-        speaker = sc.default_speaker()
-        loopback = sc.get_microphone(speaker.name, include_loopback=True)
-        frames = int(LOOPBACK_SAMPLERATE * BLOCK_SECONDS)
-        with sf.SoundFile(
-            self._out_path, mode="w", samplerate=LOOPBACK_SAMPLERATE,
-            channels=2, subtype="PCM_16",
-        ) as f:
-            with loopback.recorder(samplerate=LOOPBACK_SAMPLERATE) as rec:
-                started.set()
-                while not self._stop_event.is_set():
-                    f.write(rec.record(numframes=frames))
+        import pyaudiowpatch as pyaudio
+
+        p = pyaudio.PyAudio()
+        try:
+            wasapi = p.get_host_api_info_by_type(pyaudio.paWASAPI)
+            default_spk = p.get_device_info_by_index(wasapi["defaultOutputDevice"])
+            loopback = next(
+                lb for lb in p.get_loopback_device_info_generator()
+                if default_spk["name"] in lb["name"]
+            )
+            samplerate = int(loopback["defaultSampleRate"])
+            channels = loopback["maxInputChannels"]
+
+            with sf.SoundFile(
+                self._out_path, mode="w", samplerate=samplerate,
+                channels=channels, subtype="PCM_16",
+            ) as f:
+                def callback(in_data, frame_count, time_info, status):
+                    f.buffer_write(in_data, dtype="int16")
+                    return (None, pyaudio.paContinue)
+
+                stream = p.open(
+                    format=pyaudio.paInt16,
+                    channels=channels,
+                    rate=samplerate,
+                    input=True,
+                    input_device_index=loopback["index"],
+                    frames_per_buffer=int(samplerate * BLOCK_SECONDS),
+                    stream_callback=callback,
+                    start=False,
+                )
+                try:
+                    stream.start_stream()
+                    started.set()
+                    self._stop_event.wait()
+                finally:
+                    stream.stop_stream()
+                    stream.close()
+        finally:
+            p.terminate()
 
     @staticmethod
     def _describe(source: str, error: Exception) -> str:

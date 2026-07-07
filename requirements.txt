@@ -1,7 +1,7 @@
 customtkinter>=5.2
 sounddevice>=0.4.6
 soundfile>=0.12
-SoundCard>=0.4.3
+PyAudioWPatch>=0.2.12
 faster-whisper>=1.0
 nvidia-cublas-cu12
 nvidia-cudnn-cu12
