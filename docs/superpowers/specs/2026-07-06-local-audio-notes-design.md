@@ -17,7 +17,7 @@ A personal Windows desktop app for recording lectures/meetings/study sessions, t
 | Language | Python 3.11+ (venv) | One language end-to-end; transcription libs are Python-native |
 | UI | CustomTkinter | Modern-enough look, minimal setup, fine for a personal tool |
 | Audio capture | `sounddevice` → WAV | Simple, reliable; WAV feeds Whisper directly, no encode step |
-| System-audio capture | WASAPI loopback via the `soundcard` library | Records "what's playing" for online lectures, works with headphones |
+| System-audio capture | WASAPI loopback via `PyAudioWPatch` | Records "what's playing" for online lectures, works with headphones. (Originally spec'd as `soundcard`, swapped 2026-07-07: soundcard heap-corrupts on this machine; PyAudioWPatch rides the same PortAudio stack as the working mic path.) |
 | Transcription | `faster-whisper`, CUDA FP16 on RTX 4060 | ~5–8× realtime with `medium` model |
 | Note generation | Ollama (local), default `llama3.1:8b` | Fully local/free; Gemini deferred (user has no API key yet) |
 | Config | `config.json` in app folder | Single flat settings file |
