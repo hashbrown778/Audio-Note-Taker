@@ -134,3 +134,20 @@ def test_ensure_model_skips_when_present(monkeypatch):
     monkeypatch.setattr(requests, "get", fake_get)
     monkeypatch.setattr(requests, "post", fake_post)
     OllamaBackend("llama3.1:8b").ensure_model(status_cb=lambda m: None)
+
+
+def test_ensure_model_pull_connection_error_message(monkeypatch):
+    def fake_get(url, timeout=None):
+        return FakeResponse({"models": []})
+
+    def fake_post(url, json=None, timeout=None):
+        raise requests.ConnectionError()
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    monkeypatch.setattr(requests, "post", fake_post)
+    backend = OllamaBackend("llama3.1:8b")
+    try:
+        backend.ensure_model(status_cb=lambda m: None)
+        assert False, "expected RuntimeError"
+    except RuntimeError as e:
+        assert "Ollama isn't running" in str(e)

@@ -103,10 +103,15 @@ class OllamaBackend:
         if any(n == self.model or n.split(":")[0] == self.model for n in names):
             return
         status_cb(f"Downloading model {self.model} (several GB, one-time)...")
-        r = requests.post(
-            f"{self.host}/api/pull",
-            json={"model": self.model, "stream": False},
-            timeout=3600,
-        )
+        try:
+            r = requests.post(
+                f"{self.host}/api/pull",
+                json={"model": self.model, "stream": False},
+                timeout=3600,
+            )
+        except requests.ConnectionError:
+            raise RuntimeError(
+                "Ollama isn't running — start the Ollama app and retry."
+            )
         r.raise_for_status()
         status_cb(f"Model {self.model} ready.")
