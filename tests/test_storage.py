@@ -1,3 +1,5 @@
+import os
+import time
 from datetime import datetime
 from pathlib import Path
 from app.storage import (
@@ -54,11 +56,14 @@ def test_list_recent_sessions(tmp_path):
     atomic_write(sp.notes, "notes text")
     sp2 = session_paths(tmp_path, "Chem", datetime(2026, 7, 6, 16, 5))
     atomic_write(sp2.transcript, "only transcript")
+    # Force distinct mtimes so newest-first ordering is deterministic
+    now = time.time()
+    os.utime(sp.transcript, (now - 100, now - 100))
+    os.utime(sp2.transcript, (now, now))
 
     sessions = list_recent_sessions(tmp_path)
     assert len(sessions) == 2
-    topics = {s.topic for s in sessions}
-    assert topics == {"Bio101", "Chem"}
+    assert [s.topic for s in sessions] == ["Chem", "Bio101"]  # newest first
     bio = next(s for s in sessions if s.topic == "Bio101")
     assert bio.notes is not None and bio.notes.exists()
     chem = next(s for s in sessions if s.topic == "Chem")
