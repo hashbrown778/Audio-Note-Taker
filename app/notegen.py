@@ -1,4 +1,5 @@
 import re
+import requests
 from typing import Callable
 
 MAX_CHUNK_WORDS = 3000  # ~4000 tokens; fits an 8192 num_ctx with prompt + output room
@@ -65,3 +66,47 @@ def generate_notes(transcript: str, complete_fn: Callable[[str], str]) -> str:
         return complete_fn(NOTES_PROMPT.format(text=chunks[0]))
     summaries = [complete_fn(CHUNK_PROMPT.format(text=c)) for c in chunks]
     return complete_fn(COMBINE_PROMPT.format(text="\n\n---\n\n".join(summaries)))
+
+
+class OllamaBackend:
+    def __init__(self, model: str, host: str = "http://localhost:11434"):
+        self.model = model
+        self.host = host
+
+    def complete(self, prompt: str) -> str:
+        try:
+            r = requests.post(
+                f"{self.host}/api/generate",
+                json={
+                    "model": self.model,
+                    "prompt": prompt,
+                    "stream": False,
+                    "options": {"num_ctx": 8192},
+                },
+                timeout=600,
+            )
+        except requests.ConnectionError:
+            raise RuntimeError(
+                "Ollama isn't running — start the Ollama app and retry."
+            )
+        r.raise_for_status()
+        return r.json()["response"].strip()
+
+    def ensure_model(self, status_cb: Callable[[str], None]) -> None:
+        try:
+            r = requests.get(f"{self.host}/api/tags", timeout=10)
+        except requests.ConnectionError:
+            raise RuntimeError(
+                "Ollama isn't running — start the Ollama app and retry."
+            )
+        names = [m["name"] for m in r.json().get("models", [])]
+        if any(n == self.model or n.split(":")[0] == self.model for n in names):
+            return
+        status_cb(f"Downloading model {self.model} (several GB, one-time)...")
+        r = requests.post(
+            f"{self.host}/api/pull",
+            json={"model": self.model, "stream": False},
+            timeout=3600,
+        )
+        r.raise_for_status()
+        status_cb(f"Model {self.model} ready.")
