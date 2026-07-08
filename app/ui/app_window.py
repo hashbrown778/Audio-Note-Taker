@@ -6,7 +6,13 @@ from pathlib import Path
 import customtkinter as ctk
 
 from app.queue_worker import Session
-from app.storage import list_topics, list_recent_sessions, session_paths, atomic_write
+from app.storage import (
+    list_topics,
+    list_recent_sessions,
+    session_paths,
+    atomic_write,
+    find_orphaned_recordings,
+)
 from app.ui.settings_dialog import SettingsDialog
 
 NEW_TOPIC = "New topic..."
@@ -124,13 +130,14 @@ class AppWindow(ctk.CTk):
         self._refresh_topics(topic)
 
     def _stop_recording(self):
+        session = self.current_session
+        self.current_session = None
+        self.record_btn.configure(text="● Record", fg_color=["#3B8ED0", "#1F6AA5"])
         try:
             self.recorder.stop()
         except RuntimeError as e:
             self._set_status(str(e))
-        session = self.current_session
-        self.current_session = None
-        self.record_btn.configure(text="● Record", fg_color=["#3B8ED0", "#1F6AA5"])
+            return
         self._set_status("Ready")
         if session is not None:
             self.worker.enqueue(session)
@@ -208,6 +215,29 @@ class AppWindow(ctk.CTk):
                     "<Button-1>",
                     lambda e, r=recent: self._open_files(r.transcript, r.notes),
                 )
+        # Deferred via `after`: enqueueing here runs on_update synchronously,
+        # and main.py's on_update closure isn't bound to a real window until
+        # after AppWindow() returns from __init__. Scheduling it lets the
+        # constructor finish first and the callback fire once mainloop starts.
+        self.after(0, self._recover_orphaned_recordings)
+
+    def _recover_orphaned_recordings(self):
+        """WAVs left behind by an app-quit-mid-queue: not transcribed yet, so
+        list_recent_sessions never sees them. Reconstruct a Session and
+        resume processing automatically."""
+        root = Path(self.cfg["root_dir"])
+        for wav in find_orphaned_recordings(root):
+            topic = wav.parent.parent.name
+            date = wav.parent.name
+            time = wav.name.removesuffix("_audio.wav")
+            try:
+                when = datetime.strptime(f"{date} {time}", "%Y-%m-%d %H-%M")
+            except ValueError:
+                continue
+            paths = session_paths(root, topic, when)
+            session = Session(topic=topic, when=when, source="mic", paths=paths)
+            self._add_session_row(session)
+            self.worker.enqueue(session)
 
     # ----- detail pane -----
     def _build_detail_pane(self):

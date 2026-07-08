@@ -46,6 +46,19 @@ class RecentSession:
     notes: Path | None
 
 
+def find_orphaned_recordings(root: Path) -> list[Path]:
+    """WAV files under Transcripts/ with no sibling transcript — recorded but never processed."""
+    tdir = root / "Transcripts"
+    if not tdir.is_dir():
+        return []
+    orphans = []
+    for wav in tdir.glob("*/*/*_audio.wav"):
+        transcript = wav.with_name(wav.name.replace("_audio.wav", "_transcript.txt"))
+        if not transcript.exists():
+            orphans.append(wav)
+    return orphans
+
+
 def list_recent_sessions(root: Path, limit: int = 30) -> list[RecentSession]:
     tdir = root / "Transcripts"
     if not tdir.is_dir():

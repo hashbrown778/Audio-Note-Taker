@@ -151,3 +151,51 @@ def test_ensure_model_pull_connection_error_message(monkeypatch):
         assert False, "expected RuntimeError"
     except RuntimeError as e:
         assert "Ollama isn't running" in str(e)
+
+
+class FakeErrorResponse:
+    """Simulates a non-2xx HTTP response: raise_for_status() raises."""
+    def __init__(self, status_code):
+        self.status_code = status_code
+
+    def raise_for_status(self):
+        raise requests.HTTPError(f"{self.status_code} Server Error")
+
+    def json(self):
+        return {}
+
+
+def test_ollama_complete_http_error_is_wrapped_friendly(monkeypatch):
+    def fake_post(url, json=None, timeout=None):
+        return FakeErrorResponse(500)
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    backend = OllamaBackend("llama3.1:8b")
+    try:
+        backend.complete("x")
+        assert False, "expected RuntimeError"
+    except RuntimeError as e:
+        msg = str(e)
+        assert "Ollama" in msg
+        assert "500" in msg
+        assert "HTTPError" not in msg and "Traceback" not in msg
+
+
+def test_ensure_model_pull_http_error_is_wrapped_friendly(monkeypatch):
+    def fake_get(url, timeout=None):
+        return FakeResponse({"models": []})
+
+    def fake_post(url, json=None, timeout=None):
+        return FakeErrorResponse(503)
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    monkeypatch.setattr(requests, "post", fake_post)
+    backend = OllamaBackend("llama3.1:8b")
+    try:
+        backend.ensure_model(status_cb=lambda m: None)
+        assert False, "expected RuntimeError"
+    except RuntimeError as e:
+        msg = str(e)
+        assert "Ollama" in msg
+        assert "503" in msg
+        assert "HTTPError" not in msg and "Traceback" not in msg

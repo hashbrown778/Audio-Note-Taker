@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from app.storage import (
     SessionPaths, session_paths, list_topics, atomic_write,
-    RecentSession, list_recent_sessions,
+    RecentSession, list_recent_sessions, find_orphaned_recordings,
 )
 
 WHEN = datetime(2026, 7, 6, 14, 30)
@@ -69,3 +69,20 @@ def test_list_recent_sessions(tmp_path):
     chem = next(s for s in sessions if s.topic == "Chem")
     assert chem.notes is None
     assert "2026-07-06" in bio.label and "14-30" in bio.label
+
+
+def test_find_orphaned_recordings_wav_without_transcript(tmp_path):
+    sp = session_paths(tmp_path, "Bio101", WHEN)
+    sp.wav.write_bytes(b"fake wav data")
+    assert find_orphaned_recordings(tmp_path) == [sp.wav]
+
+
+def test_find_orphaned_recordings_excludes_wav_with_transcript(tmp_path):
+    sp = session_paths(tmp_path, "Bio101", WHEN)
+    sp.wav.write_bytes(b"fake wav data")
+    atomic_write(sp.transcript, "transcript text")
+    assert find_orphaned_recordings(tmp_path) == []
+
+
+def test_find_orphaned_recordings_empty_root(tmp_path):
+    assert find_orphaned_recordings(tmp_path) == []

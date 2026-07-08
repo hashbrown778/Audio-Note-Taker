@@ -89,7 +89,13 @@ class OllamaBackend:
             raise RuntimeError(
                 "Ollama isn't running — start the Ollama app and retry."
             )
-        r.raise_for_status()
+        try:
+            r.raise_for_status()
+        except requests.HTTPError:
+            raise RuntimeError(
+                f"Ollama returned an error (HTTP {r.status_code}). "
+                "The model may have run out of memory — try a smaller model or a shorter transcript."
+            )
         return r.json()["response"].strip()
 
     def ensure_model(self, status_cb: Callable[[str], None]) -> None:
@@ -113,5 +119,10 @@ class OllamaBackend:
             raise RuntimeError(
                 "Ollama isn't running — start the Ollama app and retry."
             )
-        r.raise_for_status()
+        try:
+            r.raise_for_status()
+        except requests.HTTPError:
+            raise RuntimeError(
+                f"Ollama failed to download the model (HTTP {r.status_code})."
+            )
         status_cb(f"Model {self.model} ready.")
