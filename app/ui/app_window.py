@@ -7,6 +7,7 @@ import customtkinter as ctk
 
 from app.queue_worker import Session
 from app.storage import list_topics, list_recent_sessions, session_paths, atomic_write
+from app.ui.settings_dialog import SettingsDialog
 
 NEW_TOPIC = "New topic..."
 INVALID_TOPIC_CHARS = '\\/:*?"<>|'
@@ -69,7 +70,7 @@ class AppWindow(ctk.CTk):
         self.status_label.pack(anchor="w", padx=10, pady=8)
 
         self.settings_btn = ctk.CTkButton(
-            left, text="Settings", fg_color="gray30", state="disabled"
+            left, text="Settings", fg_color="gray30", command=self.open_settings
         )
         self.settings_btn.pack(side="bottom", fill="x", padx=10, pady=10)
 
@@ -267,3 +268,19 @@ class AppWindow(ctk.CTk):
                 self.after(0, self._set_status, str(e))
 
         threading.Thread(target=check, daemon=True).start()
+
+    def open_settings(self):
+        SettingsDialog(self, self.cfg, on_save=self._on_settings_saved)
+
+    def _on_settings_saved(self):
+        # New root dir / model names take effect via cfg, which every closure reads live.
+        self.backend.model = self.cfg["ollama_model"]
+        self._refresh_topics_from_disk()
+        self._set_status("Settings saved.")
+
+    def _refresh_topics_from_disk(self):
+        # Path and list_topics are already imported at the top of app_window.py
+        topics = list_topics(Path(self.cfg["root_dir"]))
+        self.topic_menu.configure(values=(sorted(topics) + [NEW_TOPIC]) if topics else [NEW_TOPIC])
+        if topics:
+            self.topic_menu.set(topics[0])
